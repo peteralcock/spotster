@@ -1,19 +1,20 @@
-# Spotify Liked Songs / Playlist Downloader
+# Spotster
 
 Exports your Spotify Liked Songs and all playlists to a CSV, then downloads
 the audio with [spotdl](https://github.com/spotDL/spotify-downloader),
-organized into folders named after each track's artist.
+organized into folders named after each track's artist. Also includes a
+standalone tool to download YouTube playlists as MP3s with youtube-dl.
 
 ## Setup
 
 Requires Python 3.10+.
 
 ```bash
-pip install -r requirements.txt   # spotipy + spotdl
+pip install -r requirements.txt   # spotipy + spotdl + youtube-dl
 ```
 
 You'll also need [ffmpeg](https://ffmpeg.org/) installed and on PATH (spotdl
-uses it to transcode audio).
+and youtube-dl both use it to transcode audio).
 
 Create a Spotify API app at the
 [developer dashboard](https://developer.spotify.com/dashboard), add
@@ -43,3 +44,18 @@ export $(grep -v '^#' .env | xargs)
 
 Both scripts are idempotent-ish: re-running the export overwrites the CSV,
 and spotdl skips files that already exist in the output folder.
+
+## YouTube playlists
+
+Download one or more YouTube playlists as MP3s into
+`Music/<uploader>/<title>.mp3`:
+
+```bash
+python download_youtube_playlist.py "https://www.youtube.com/playlist?list=..." -o Music
+```
+
+Pass multiple playlist URLs to download them all in one run. youtube-dl is
+largely unmaintained and can fall behind YouTube's changes; if downloads
+fail, install the actively-maintained drop-in replacement
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) (`pip install yt-dlp`) and pass
+`--downloader yt-dlp`.
