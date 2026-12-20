@@ -27,6 +27,22 @@ cp .env.example .env
 export $(grep -v '^#' .env | xargs)
 ```
 
+## Quick export: one CSV of everything
+
+`spotify_to_csv.py` is a standalone, single-file version: it only needs
+`pip install "spotipy>=2.26"`. Paste your app's Client ID (the Client Secret
+is optional) at the top of the file and run:
+
+```bash
+python spotify_to_csv.py            # writes my_spotify.csv
+```
+
+You get one row per track, with a `type` column (`liked_song`,
+`saved_album`, `playlist`), the playlist or album name, artists, album,
+release date, duration, ISRC, date added, and the Spotify link. Playlists
+Spotify won't let the app read appear with a note, not silently dropped.
+Spotify currently requires the app owner to have Premium for developer apps.
+
 ## Usage
 
 1. Export the CSV (opens a browser once to authorize; caches the token after):
