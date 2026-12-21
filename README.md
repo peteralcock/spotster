@@ -27,6 +27,49 @@ cp .env.example .env
 export $(grep -v '^#' .env | xargs)
 ```
 
+## Quick export: one CSV of everything
+
+`spotify_to_csv.py` is a standalone, single-file version: it only needs
+`pip install "spotipy>=2.26"`. Paste your app's Client ID (the Client Secret
+is optional) at the top of the file and run:
+
+```bash
+python spotify_to_csv.py            # writes my_spotify.csv
+```
+
+You get one row per track, with a `type` column (`liked_song`,
+`saved_album`, `playlist`), the playlist or album name, artists, album,
+release date, duration, ISRC, date added, and the Spotify link. Playlists
+Spotify won't let the app read appear with a note, not silently dropped.
+Spotify currently requires the app owner to have Premium for developer apps.
+
+## Rate limits
+
+Every script here is built to cope with Spotify and YouTube throttling:
+
+- **Exporters** (`spotify_to_csv.py`, `export_library.py`) pace Spotify API
+  calls (about 5 per second). On HTTP 429 they print how long Spotify asked
+  them to wait, wait exactly that long, and retry. If Spotify asks for more
+  than an hour (`MAX_WAIT_SECONDS`, or `--max-wait` for `export_library.py`)
+  they stop with a message saying when to try again, and your previous CSV
+  is left untouched. A rate limit is never mistaken for an unreadable playlist.
+- **Downloaders** (`download.py`, `download_youtube_playlist.py`) pause
+  between batches and videos and ask yt-dlp to pace its requests. When a run
+  shows throttling (HTTP 429, "Too Many Requests", YouTube's "not a bot" or
+  "try again later"), or when most of a spotdl batch fails to download, they
+  wait 1, 2, then 4 minutes (2, 4, 8 for YouTube, which is stopped at the
+  first sign of throttling) and retry only what hasn't finished. Download
+  archives in the output folder (`.spotdl_archive.txt`, `.youtube_archive.txt`)
+  make every re-run skip what already finished, so running the same command
+  again later is always safe. If the block outlasts every retry (two spotdl
+  batches in a row, or one YouTube playlist), they stop instead of hammering
+  on, and tell you to re-run later. Ordinary errors (a missing ffmpeg, a song
+  that isn't on YouTube) are reported straight away, not waited on.
+
+Tune with `--batch-pause`, `--threads`, `--retries`, `--retry-wait`
+(`download.py`) and `--sleep`, `--retries`, `--retry-wait`
+(`download_youtube_playlist.py`).
+
 ## Usage
 
 1. Export the CSV (opens a browser once to authorize; caches the token after):
@@ -42,8 +85,8 @@ export $(grep -v '^#' .env | xargs)
    python download.py spotify_library.csv -o Music --format mp3
    ```
 
-Both scripts are idempotent-ish: re-running the export overwrites the CSV,
-and spotdl skips files that already exist in the output folder.
+Both scripts are safe to re-run: the export only replaces the CSV once it
+finishes, and spotdl skips tracks already in the output folder's archive.
 
 ## YouTube playlists
 
