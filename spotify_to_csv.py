@@ -22,6 +22,8 @@ to wait, sleeps exactly that long and retries. If Spotify asks for a wait
 longer than MAX_WAIT_SECONDS, it stops with a message saying when to try
 again, and your previous CSV is left untouched.
 """
+from __future__ import annotations
+
 import csv
 import logging
 import os
@@ -164,7 +166,7 @@ def every_page(sp, page):
 
 
 def names(people):
-    return ", ".join((p or {}).get("name") or "" for p in people or [])
+    return "; ".join((p or {}).get("name") or "" for p in people or [])  # ";" as names can contain ","
 
 
 def mmss(ms):

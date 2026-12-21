@@ -13,10 +13,14 @@ retries failed requests, and at the first sign of throttling it stops, waits
 (2, 4, then 8 minutes by default) and runs the playlist again. A download archive
 in the output folder means re-runs skip videos that already finished.
 """
+from __future__ import annotations
+
 import argparse
 import os
+import random
 import shutil
 import sys
+import time
 
 from rate_limit import OK, THROTTLED, run_with_backoff
 
@@ -56,6 +60,10 @@ def main() -> None:
 
     failures = []
     for i, url in enumerate(args.playlist_url, start=1):
+        if i > 1:
+            pause = random.uniform(30, 120)
+            print(f"Pausing {pause:.0f}s before the next playlist...", file=sys.stderr)
+            time.sleep(pause)
         print(f"[{i}/{len(args.playlist_url)}] downloading playlist: {url}", file=sys.stderr)
         status = run_with_backoff(
             [

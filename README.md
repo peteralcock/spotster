@@ -7,11 +7,25 @@ standalone tool to download YouTube playlists as MP3s with youtube-dl.
 
 ## Setup
 
-Requires Python 3.10+.
+**Python version:** exporting to CSV (`spotify_to_csv.py`,
+`export_library.py`) works on Python 3.9 or newer, including the `python3`
+that ships with macOS, and only needs spotipy:
 
 ```bash
+pip3 install "spotipy>=2.26"
+```
+
+Downloading audio (`download.py`, `download_youtube_playlist.py`) needs
+Python 3.11 or newer, because current spotdl and yt-dlp require it. On a Mac,
+`brew install python` gets you one; then:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt   # spotipy + spotdl + youtube-dl
 ```
+
+(The "NotOpenSSLWarning ... LibreSSL" message from macOS's built-in Python is
+harmless; a Homebrew Python doesn't print it.)
 
 You'll also need [ffmpeg](https://ffmpeg.org/) installed and on PATH (spotdl
 and youtube-dl both use it to transcode audio).
@@ -43,6 +57,19 @@ release date, duration, ISRC, date added, and the Spotify link. Playlists
 Spotify won't let the app read appear with a note, not silently dropped.
 Spotify currently requires the app owner to have Premium for developer apps.
 
+## Unique songs and artists
+
+Turn either exporter's CSV into two de-duplicated lists, `songs.csv` (each
+song once, however many playlists or releases it's on, with a liked flag and
+the playlists it's in) and `artists.csv` (each artist once, with song
+counts). Podcast episodes go to `episodes.csv`.
+
+```bash
+python3 unique_lists.py spotify_library.csv
+```
+
+`songs.csv` works as input to `download.py`, so each song downloads once.
+
 ## Rate limits
 
 Every script here is built to cope with Spotify and YouTube throttling:
@@ -53,21 +80,50 @@ Every script here is built to cope with Spotify and YouTube throttling:
   than an hour (`MAX_WAIT_SECONDS`, or `--max-wait` for `export_library.py`)
   they stop with a message saying when to try again, and your previous CSV
   is left untouched. A rate limit is never mistaken for an unreadable playlist.
-- **Downloaders** (`download.py`, `download_youtube_playlist.py`) pause
-  between batches and videos and ask yt-dlp to pace its requests. When a run
-  shows throttling (HTTP 429, "Too Many Requests", YouTube's "not a bot" or
-  "try again later"), or when most of a spotdl batch fails to download, they
-  wait 1, 2, then 4 minutes (2, 4, 8 for YouTube, which is stopped at the
-  first sign of throttling) and retry only what hasn't finished. Download
-  archives in the output folder (`.spotdl_archive.txt`, `.youtube_archive.txt`)
-  make every re-run skip what already finished, so running the same command
-  again later is always safe. If the block outlasts every retry (two spotdl
-  batches in a row, or one YouTube playlist), they stop instead of hammering
-  on, and tell you to re-run later. Ordinary errors (a missing ffmpeg, a song
-  that isn't on YouTube) are reported straight away, not waited on.
+- **Downloaders** (`download.py`, `download_youtube_playlist.py`) go slowly
+  on purpose. `download.py` attempts at most 300 tracks per run
+  (`--max-per-run`), then stops and says how many are left: run it once a
+  day and a big library trickles in like normal listening. Between batches
+  it pauses a random 20-90 seconds (random 30-120 seconds between YouTube
+  playlists), and yt-dlp paces its own requests.
+- **Hands-off mode:** add `--daily` and leave the terminal open. It downloads
+  up to `--max-per-run` songs, waits until about the same time the next day
+  (plus a random 0-60 minutes), and repeats until every song has had a try,
+  then stops. On a Mac, prefix it with `caffeinate -i` so the computer doesn't
+  sleep through the schedule:
 
-Tune with `--batch-pause`, `--threads`, `--retries`, `--retry-wait`
-(`download.py`) and `--sleep`, `--retries`, `--retry-wait`
+  ```bash
+  caffeinate -i python download.py songs.csv -o Music --format mp3 --daily
+  ```
+
+  Every song gets one try; songs caught in a rate-limit block get another
+  go the next day. Ctrl-C stops it at any time, and running the same command
+  again picks up where it left off. If YouTube blocks every download for 3
+  days in a row, it stops and asks you to try again later.
+- When a run shows throttling (HTTP 429, "Too Many Requests", YouTube's "not
+  a bot" or "try again later"), or when most of a spotdl batch fails, they
+  wait roughly 1, 2, then 4 minutes (randomized; 2, 4, 8 for YouTube, which is
+  stopped at the first sign of throttling) and retry only what hasn't
+  finished. If the block outlasts every retry, they stop and tell you to try
+  later. Ordinary errors (a missing ffmpeg, a song that isn't on YouTube) are
+  reported straight away, not waited on.
+- Songs already downloaded are never sent to spotdl again, so they cost no
+  Spotify or YouTube requests. `download.py` keeps an index of the Music
+  folder (`.spotdl_index.json`): it reads the Spotify link spotdl embeds in
+  each file's tags once, then only re-reads files that are new or changed.
+  A song counts as downloaded if it's in spotdl's archive
+  (`.spotdl_archive.txt`), its Spotify ID is in a file's tags, or a file
+  with its artist and title exists (renamed files, interrupted runs, older
+  versions of the script, files copied in by hand); those are added to the
+  archive. A
+  song that appears more than once (another release, an extra featured
+  artist) is only fetched once. The YouTube downloader's archive is
+  `.youtube_archive.txt`, so every run skips what already finished. Tracks
+  that failed are listed in `.spotdl_failed.txt` and retried only after all
+  new tracks have been tried, so they don't eat each day's allowance.
+
+Tune with `--max-per-run`, `--batch-pause`/`--batch-pause-max`, `--threads`,
+`--retries`, `--retry-wait` (`download.py`) and `--sleep`, `--retries`, `--retry-wait`
 (`download_youtube_playlist.py`).
 
 ## Usage

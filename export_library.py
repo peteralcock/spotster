@@ -8,6 +8,8 @@ SPOTIPY_CLIENT_ID / SPOTIPY_CLIENT_SECRET / SPOTIPY_REDIRECT_URI set (see
 Requests are paced and Spotify rate limits (HTTP 429) are waited out
 visibly; see spotify_to_csv.py for the details.
 """
+from __future__ import annotations
+
 import argparse
 import csv
 import os

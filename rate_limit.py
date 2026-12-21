@@ -8,6 +8,9 @@ When throttling shows up we wait (exponentially longer each time) and run the
 command again. Pair this with the tool's download archive so a re-run skips
 everything that already finished.
 """
+from __future__ import annotations
+
+import random
 import re
 import subprocess
 import sys
@@ -100,7 +103,7 @@ def run_with_backoff(make_cmd, retries: int = 3, base_wait: int = 60,
             print(f"Still rate-limited after {retries} retries; giving up for now. "
                   "Re-run later: finished downloads are skipped.", file=sys.stderr)
             return THROTTLED
-        wait = base_wait * 2 ** attempt
+        wait = round(base_wait * 2 ** attempt * random.uniform(0.8, 1.25))  # jittered
         resume = datetime.now() + timedelta(seconds=wait)
         print(f"Rate-limited; waiting {wait}s (until {resume:%H:%M:%S}) before retry "
               f"{attempt + 1}/{retries}...", file=sys.stderr)
