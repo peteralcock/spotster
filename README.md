@@ -86,6 +86,20 @@ Every script here is built to cope with Spotify and YouTube throttling:
   day and a big library trickles in like normal listening. Between batches
   it pauses a random 20-90 seconds (random 30-120 seconds between YouTube
   playlists), and yt-dlp paces its own requests.
+- **Hands-off mode:** add `--daily` and leave the terminal open. It downloads
+  up to `--max-per-run` songs, waits until about the same time the next day
+  (plus a random 0-60 minutes), and repeats until every song has had a try,
+  then stops. On a Mac, prefix it with `caffeinate -i` so the computer doesn't
+  sleep through the schedule:
+
+  ```bash
+  caffeinate -i python download.py songs.csv -o Music --format mp3 --daily
+  ```
+
+  Every song gets one try; songs caught in a rate-limit block get another
+  go the next day. Ctrl-C stops it at any time, and running the same command
+  again picks up where it left off. If YouTube blocks every download for 3
+  days in a row, it stops and asks you to try again later.
 - When a run shows throttling (HTTP 429, "Too Many Requests", YouTube's "not
   a bot" or "try again later"), or when most of a spotdl batch fails, they
   wait roughly 1, 2, then 4 minutes (randomized; 2, 4, 8 for YouTube, which is
@@ -93,10 +107,15 @@ Every script here is built to cope with Spotify and YouTube throttling:
   finished. If the block outlasts every retry, they stop and tell you to try
   later. Ordinary errors (a missing ffmpeg, a song that isn't on YouTube) are
   reported straight away, not waited on.
-- Songs already downloaded are never fetched again: `download.py` skips
-  anything in its archive (`.spotdl_archive.txt`) *and* any song whose file
-  is already in the Music folder (from an interrupted run, an older version
-  of the script, or copied in by hand), and adds those to the archive. A
+- Songs already downloaded are never sent to spotdl again, so they cost no
+  Spotify or YouTube requests. `download.py` keeps an index of the Music
+  folder (`.spotdl_index.json`): it reads the Spotify link spotdl embeds in
+  each file's tags once, then only re-reads files that are new or changed.
+  A song counts as downloaded if it's in spotdl's archive
+  (`.spotdl_archive.txt`), its Spotify ID is in a file's tags, or a file
+  with its artist and title exists (renamed files, interrupted runs, older
+  versions of the script, files copied in by hand); those are added to the
+  archive. A
   song that appears more than once (another release, an extra featured
   artist) is only fetched once. The YouTube downloader's archive is
   `.youtube_archive.txt`, so every run skips what already finished. Tracks
