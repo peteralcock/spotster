@@ -166,7 +166,7 @@ def every_page(sp, page):
 
 
 def names(people):
-    return ", ".join((p or {}).get("name") or "" for p in people or [])
+    return "; ".join((p or {}).get("name") or "" for p in people or [])  # ";" as names can contain ","
 
 
 def mmss(ms):

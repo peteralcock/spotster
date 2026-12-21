@@ -57,6 +57,19 @@ release date, duration, ISRC, date added, and the Spotify link. Playlists
 Spotify won't let the app read appear with a note, not silently dropped.
 Spotify currently requires the app owner to have Premium for developer apps.
 
+## Unique songs and artists
+
+Turn either exporter's CSV into two de-duplicated lists, `songs.csv` (each
+song once, however many playlists or releases it's on, with a liked flag and
+the playlists it's in) and `artists.csv` (each artist once, with song
+counts). Podcast episodes go to `episodes.csv`.
+
+```bash
+python3 unique_lists.py spotify_library.csv
+```
+
+`songs.csv` works as input to `download.py`, so each song downloads once.
+
 ## Rate limits
 
 Every script here is built to cope with Spotify and YouTube throttling:
