@@ -23,6 +23,7 @@ import os
 import random
 import re
 import shutil
+import unicodedata
 import sys
 import time
 
@@ -33,15 +34,54 @@ from rate_limit import OK, THROTTLED, run_with_backoff
 YT_DLP_ARGS = "--sleep-requests 1 --retries 15 --retry-sleep exp=1:60"
 
 
-def load_urls(csv_path: str) -> list[str]:
-    urls, seen = [], set()
+AUDIO_EXTENSIONS = {".mp3", ".m4a", ".flac", ".opus", ".ogg", ".wav"}
+
+
+def song_key(artist: str, title: str) -> tuple[str, str]:
+    """Compare names the way they end up as spotdl file names: ignore case,
+    punctuation (spotdl strips characters like / ? : from file names) and
+    Unicode composition (macOS may store "ó" as "o" + accent)."""
+    def simplify(text: str) -> str:
+        text = unicodedata.normalize("NFKC", text or "").casefold()
+        return "".join(ch for ch in text if ch.isalnum())
+    return simplify(artist), simplify(title)
+
+
+def load_tracks(csv_path: str) -> list[tuple[str, tuple[str, str] | None]]:
+    """(spotify_url, song key) per track, each song once. The key is None if
+    the CSV has no title/artist columns."""
+    tracks, seen_urls, seen_keys = [], set(), set()
     with open(csv_path, newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
             url = row.get("spotify_url")
-            if url and "/track/" in url and url not in seen:
-                seen.add(url)
-                urls.append(url)
-    return urls
+            if not url or "/track/" not in url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            title = row.get("title") or row.get("track_name") or row.get("track") or ""
+            artist = (row.get("artists") or "").split(";")[0]  # spotdl's {artist} = first one
+            key = song_key(artist, title) if title and artist else None
+            if key and key in seen_keys:
+                continue  # same song under another Spotify ID (another release)
+            if key:
+                seen_keys.add(key)
+            tracks.append((url, key))
+    return tracks
+
+
+def load_urls(csv_path: str) -> list[str]:
+    return [url for url, _ in load_tracks(csv_path)]
+
+
+def songs_on_disk(output_dir: str) -> set[tuple[str, str]]:
+    """Song keys of audio files already in <output_dir>/<artist>/<title>.<ext>."""
+    found = set()
+    for folder, _, files in os.walk(output_dir):
+        artist = os.path.basename(folder)
+        for name in files:
+            stem, ext = os.path.splitext(name)
+            if ext.lower() in AUDIO_EXTENSIONS:
+                found.add(song_key(artist, stem))
+    return found
 
 
 def track_id(url: str) -> str:
@@ -98,7 +138,8 @@ def main() -> None:
     if not shutil.which("spotdl"):
         sys.exit("spotdl not found on PATH. Install it with: pip install spotdl")
 
-    urls = load_urls(args.csv)
+    tracks = load_tracks(args.csv)
+    urls = [url for url, _ in tracks]
     if not urls:
         sys.exit(f"No Spotify track URLs found in the spotify_url column of {args.csv}")
 
@@ -106,7 +147,24 @@ def main() -> None:
     os.makedirs(args.output_dir, exist_ok=True)
     archive = os.path.join(args.output_dir, ".spotdl_archive.txt")
     failed_log = os.path.join(args.output_dir, ".spotdl_failed.txt")
-    done = already_downloaded(archive)
+    key_of = {track_id(url): key for url, key in tracks if key}
+
+    def finished() -> set[str]:
+        # Done = recorded in spotdl's archive, or its file is already on disk
+        # (downloaded by an interrupted run, an older version, or by hand).
+        on_disk = songs_on_disk(args.output_dir)
+        return already_downloaded(archive) | {tid for tid, key in key_of.items() if key in on_disk}
+
+    done = finished()
+    adopted = done - already_downloaded(archive)
+    if adopted:  # record them so spotdl and later runs know too
+        needs_newline = os.path.exists(archive) and os.path.getsize(archive) > 0 and \
+            not open(archive, "rb").read().endswith(b"\n")
+        with open(archive, "a", encoding="utf-8") as f:
+            f.write("\n" if needs_newline else "")
+            f.writelines(f"https://open.spotify.com/track/{tid}\n" for tid in sorted(adopted))
+        print(f"Found {len(adopted)} already-downloaded song(s) in {args.output_dir} that weren't "
+              "in the archive; added them.", file=sys.stderr)
     failed_before = load_ids(failed_log)
     todo = [url for url in urls if track_id(url) not in done]
     if done:
@@ -135,7 +193,7 @@ def main() -> None:
         attempted = []
 
         def remaining(batch=batch):
-            done_now = already_downloaded(archive)
+            done_now = finished()
             return [url for url in batch if track_id(url) not in done_now]
 
         def spotdl_cmd(remaining=remaining, attempted=attempted):
@@ -180,8 +238,7 @@ def main() -> None:
             break
 
     # Remember failures so the next run tries new tracks before retrying these.
-    finished = already_downloaded(archive)
-    failed_ids = (failed_before | {track_id(u) for u in failed_now}) - finished
+    failed_ids = (failed_before | {track_id(u) for u in failed_now}) - finished()
     with open(failed_log, "w", encoding="utf-8") as f:
         f.writelines(f"{t}\n" for t in sorted(failed_ids))
 

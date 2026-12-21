@@ -93,8 +93,13 @@ Every script here is built to cope with Spotify and YouTube throttling:
   finished. If the block outlasts every retry, they stop and tell you to try
   later. Ordinary errors (a missing ffmpeg, a song that isn't on YouTube) are
   reported straight away, not waited on.
-- Download archives in the output folder (`.spotdl_archive.txt`,
-  `.youtube_archive.txt`) make every run skip what already finished. Tracks
+- Songs already downloaded are never fetched again: `download.py` skips
+  anything in its archive (`.spotdl_archive.txt`) *and* any song whose file
+  is already in the Music folder (from an interrupted run, an older version
+  of the script, or copied in by hand), and adds those to the archive. A
+  song that appears more than once (another release, an extra featured
+  artist) is only fetched once. The YouTube downloader's archive is
+  `.youtube_archive.txt`, so every run skips what already finished. Tracks
   that failed are listed in `.spotdl_failed.txt` and retried only after all
   new tracks have been tried, so they don't eat each day's allowance.
 
