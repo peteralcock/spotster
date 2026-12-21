@@ -36,6 +36,11 @@ from rate_limit import OK, THROTTLED, run_with_backoff
 # throttled requests with exponential sleeps of up to a minute.
 YT_DLP_ARGS = "--sleep-requests 1 --retries 15 --retry-sleep exp=1:60"
 
+# spotdl looks for each song in these, in order, and uses the first match:
+# YouTube Music has the best matches; the others catch songs it doesn't have.
+SOURCES = ["youtube-music", "youtube", "bandcamp", "soundcloud"]
+DEFAULT_SOURCES = ["youtube-music", "youtube", "bandcamp"]
+
 
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".flac", ".opus", ".ogg", ".wav"}
 
@@ -69,6 +74,38 @@ def load_tracks(csv_path: str) -> list[tuple[str, tuple[str, str] | None]]:
                 seen_keys.add(key)
             tracks.append((url, key))
     return tracks
+
+
+def load_details(csv_path: str) -> dict[str, tuple[str, str, str]]:
+    """Track ID -> (title, artists, album), for the human-readable lists."""
+    details = {}
+    with open(csv_path, newline="", encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            url = row.get("spotify_url") or ""
+            if "/track/" in url:
+                title = row.get("title") or row.get("track_name") or row.get("track") or ""
+                details.setdefault(track_id(url), (title, row.get("artists") or "",
+                                                   row.get("album") or ""))
+    return details
+
+
+def save_failed(output_dir: str, failed_ids: set[str], details: dict) -> None:
+    """Record songs that couldn't be downloaded: .spotdl_failed.txt (IDs, for
+    the queue) and not_downloaded.csv (title, artists, album, link, for you).
+    Songs drop off both lists once they download."""
+    with open(os.path.join(output_dir, ".spotdl_failed.txt"), "w", encoding="utf-8") as f:
+        f.writelines(f"{t}\n" for t in sorted(failed_ids))
+    readable = os.path.join(output_dir, "not_downloaded.csv")
+    if not failed_ids:
+        if os.path.exists(readable):
+            os.remove(readable)
+        return
+    rows = sorted(((*details.get(t, ("", "", "")), f"https://open.spotify.com/track/{t}")
+                   for t in failed_ids), key=lambda r: (r[1].casefold(), r[0].casefold()))
+    with open(readable, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["title", "artists", "album", "spotify_url"])
+        w.writerows(rows)
 
 
 def load_urls(csv_path: str) -> list[str]:
@@ -202,6 +239,15 @@ def parse_args() -> argparse.Namespace:
                         help="Times to re-run a batch that got rate-limited")
     parser.add_argument("--retry-wait", type=int, default=60,
                         help="Seconds before the first re-run; doubles each time")
+    parser.add_argument("--sources", nargs="+", default=DEFAULT_SOURCES, choices=SOURCES,
+                        metavar="SOURCE",
+                        help="Where to look for each song, in order; a song missing from the "
+                             "first is looked for in the next. Choices: " + ", ".join(SOURCES) +
+                             f". Default: {' '.join(DEFAULT_SOURCES)}. (soundcloud is off by "
+                             "default: if SoundCloud can't be reached, spotdl fails to start.)")
+    parser.add_argument("--retry-failed", action="store_true",
+                        help="Only retry songs that couldn't be downloaded before (listed in "
+                             "not_downloaded.csv), e.g. after adding --sources")
     parser.add_argument("--daily", action="store_true",
                         help="Keep going on your own: download up to --max-per-run tracks, wait "
                              "until about the same time tomorrow (plus a random 0-60 min), "
@@ -262,6 +308,13 @@ def run_session(args: argparse.Namespace, skip: frozenset = frozenset()) -> dict
         print("Nothing left to download.", file=sys.stderr)
         return {"nothing_left": True, "held_back": 0, "missing": 0, "had_errors": False,
                 "tried": set(), "blocked": set(), "downloaded": 0}
+    if args.retry_failed:
+        todo = [url for url in todo if track_id(url) in failed_before]
+        print(f"Retrying {len(todo)} song(s) that couldn't be downloaded before.", file=sys.stderr)
+        if not todo:
+            print("Nothing to retry.", file=sys.stderr)
+            return {"nothing_left": True, "held_back": 0, "missing": 0, "had_errors": False,
+                    "tried": set(), "blocked": set(), "downloaded": 0}
     # New tracks first; ones that failed on an earlier run go to the back of the queue.
     todo.sort(key=lambda url: track_id(url) in failed_before)
     held_back = 0
@@ -300,6 +353,7 @@ def run_session(args: argparse.Namespace, skip: frozenset = frozenset()) -> dict
                 "--threads", str(args.threads),
                 "--max-retries", "5",
                 "--yt-dlp-args", YT_DLP_ARGS,
+                "--audio", *args.sources,
             ]
 
         def mostly_failed(code, remaining=remaining, attempted=attempted):
@@ -340,13 +394,13 @@ def run_session(args: argparse.Namespace, skip: frozenset = frozenset()) -> dict
     downloaded = len({track_id(u) for u in todo} & finished_now)
     # Remember failures so the next run tries new tracks before retrying these.
     failed_ids = (failed_before | {track_id(u) for u in failed_now}) - finished_now
-    with open(failed_log, "w", encoding="utf-8") as f:
-        f.writelines(f"{t}\n" for t in sorted(failed_ids))
+    save_failed(args.output_dir, failed_ids, load_details(args.csv))
 
     if missing or failed_batches:
         later = ("Rate-limited ones get another try in the next session; the rest are listed in "
-                 ".spotdl_failed.txt." if args.daily else
-                 "They'll be retried after new tracks next time.")
+                 f"{args.output_dir}/not_downloaded.csv." if args.daily else
+                 f"They're listed in {args.output_dir}/not_downloaded.csv and retried after new "
+                 "tracks next time.")
         print(f"Downloaded {downloaded} of {len(todo)}; {len(missing)} track(s) did not download "
               f"(batch(es) {failed_batches}). See the errors above. {later}", file=sys.stderr)
     else:
@@ -389,16 +443,14 @@ def main() -> None:
         if given_up:  # record them as failed, so they're reported and retried another time
             tried |= given_up
             failed_log = os.path.join(args.output_dir, ".spotdl_failed.txt")
-            all_failed = load_ids(failed_log) | given_up
-            with open(failed_log, "w", encoding="utf-8") as f:
-                f.writelines(f"{t}\n" for t in sorted(all_failed))
+            save_failed(args.output_dir, load_ids(failed_log) | given_up, load_details(args.csv))
         blocked = result["blocked"] - tried
         if result["nothing_left"] or not (result["held_back"] or blocked):
             # Every remaining song has now had a try (earlier failures last).
             failed = len(load_ids(os.path.join(args.output_dir, ".spotdl_failed.txt")))
             print("\nAll done." + (f" {failed} track(s) couldn't be downloaded; they're listed "
-                                    "in .spotdl_failed.txt and a normal run retries them."
-                                    if failed else ""), file=sys.stderr)
+                                    f"in {args.output_dir}/not_downloaded.csv and a normal run "
+                                    "retries them." if failed else ""), file=sys.stderr)
             sys.exit(1 if failed else 0)
         # A day is "blocked" only if rate limits stopped it getting anything at all.
         blocked_days = blocked_days + 1 if result["blocked"] and not result["downloaded"] else 0

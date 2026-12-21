@@ -157,10 +157,13 @@ python unique_lists.py my_spotify.csv -o lists   # or into lists/
 python download.py songs.csv -o Music                # one session of up to 300 songs
 python download.py songs.csv -o Music --daily        # keep going, a session a day
 python download.py songs.csv -o Music --max-per-run 0  # everything in one go (riskier)
+python download.py songs.csv -o Music --retry-failed   # just the songs that failed before
 ```
 
 For each song, spotdl looks up the details on Spotify (anonymously, through
-spotdl's own client, not your account or app), finds the best match on **YouTube Music**, downloads
+spotdl's own client, not your account or app), finds the best match on **YouTube Music**
+(falling back to regular YouTube, then Bandcamp, for songs YouTube Music
+doesn't have), downloads
 it with yt-dlp (not logged in), converts it with ffmpeg and tags the MP3 with
 title, artists, album, cover art and, where it can find them, lyrics. Files
 land in `Music/<first artist>/<title>.mp3`.
@@ -172,8 +175,16 @@ Worth knowing:
   wouldn't sound better.
 - **Occasionally you'll get a different version** (live, remaster, cover)
   when YouTube Music has no exact match.
-- **Songs that aren't on YouTube Music fail**, and their Spotify track IDs
-  are listed in `Music/.spotdl_failed.txt`.
+- **Songs none of the sources have fail**, and are listed with title,
+  artists, album and Spotify link in **`Music/not_downloaded.csv`**. The list
+  is updated after every session, and songs drop off it once they download.
+  To retry just those songs (for example with more sources), run
+  `python download.py songs.csv -o Music --retry-failed`.
+- **Choose the sources** with `--sources`, in order of preference, from
+  `youtube-music`, `youtube`, `bandcamp` and `soundcloud`. SoundCloud is off
+  by default because spotdl connects to it at start-up, and if it can't be
+  reached spotdl won't start at all:
+  `--sources youtube-music youtube bandcamp soundcloud`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -181,6 +192,8 @@ Worth knowing:
 | `-f`, `--format` | `mp3` | Audio format (`mp3`, `m4a`, `flac`, `opus`...) |
 | `--max-per-run` | `300` | Songs to attempt per session (`0` = no limit) |
 | `--daily` | off | After each session, wait until about the same time tomorrow and continue until done |
+| `--sources` | `youtube-music youtube bandcamp` | Where to look for each song, in order |
+| `--retry-failed` | off | Only retry the songs in `not_downloaded.csv` |
 | `--batch-size` | `20` | Songs per spotdl call |
 | `--batch-pause`, `--batch-pause-max` | `20`, `90` | Random pause between batches, in seconds |
 | `--threads` | `2` | spotdl download threads |
