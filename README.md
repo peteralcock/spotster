@@ -7,11 +7,25 @@ standalone tool to download YouTube playlists as MP3s with youtube-dl.
 
 ## Setup
 
-Requires Python 3.10+.
+**Python version:** exporting to CSV (`spotify_to_csv.py`,
+`export_library.py`) works on Python 3.9 or newer, including the `python3`
+that ships with macOS, and only needs spotipy:
 
 ```bash
+pip3 install "spotipy>=2.26"
+```
+
+Downloading audio (`download.py`, `download_youtube_playlist.py`) needs
+Python 3.11 or newer, because current spotdl and yt-dlp require it. On a Mac,
+`brew install python` gets you one; then:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt   # spotipy + spotdl + youtube-dl
 ```
+
+(The "NotOpenSSLWarning ... LibreSSL" message from macOS's built-in Python is
+harmless; a Homebrew Python doesn't print it.)
 
 You'll also need [ffmpeg](https://ffmpeg.org/) installed and on PATH (spotdl
 and youtube-dl both use it to transcode audio).

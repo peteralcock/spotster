@@ -22,6 +22,8 @@ to wait, sleeps exactly that long and retries. If Spotify asks for a wait
 longer than MAX_WAIT_SECONDS, it stops with a message saying when to try
 again, and your previous CSV is left untouched.
 """
+from __future__ import annotations
+
 import csv
 import logging
 import os

@@ -11,6 +11,8 @@ requests, and if a batch shows signs of being rate-limited it waits (1, 2,
 then 4 minutes by default) and re-runs it. A download archive in the output
 folder means re-runs, by this script or by you later, skip finished tracks.
 """
+from __future__ import annotations
+
 import argparse
 import csv
 import os

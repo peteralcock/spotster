@@ -13,6 +13,8 @@ retries failed requests, and at the first sign of throttling it stops, waits
 (2, 4, then 8 minutes by default) and runs the playlist again. A download archive
 in the output folder means re-runs skip videos that already finished.
 """
+from __future__ import annotations
+
 import argparse
 import os
 import shutil

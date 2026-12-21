@@ -8,6 +8,8 @@ When throttling shows up we wait (exponentially longer each time) and run the
 command again. Pair this with the tool's download archive so a re-run skips
 everything that already finished.
 """
+from __future__ import annotations
+
 import re
 import subprocess
 import sys
