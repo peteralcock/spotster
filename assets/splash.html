@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<!-- Source for assets/splash.png (1280x640, GitHub's social-preview size).
+     Re-render with: node assets/render_splash.js -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>spotster splash</title>
+<style>
+  :root {
+    --bg: #0f1014;
+    --ink: #f4f1ec;
+    --muted: #a3a6b1;
+    --faint: #6d717d;
+    --coral: #ff6b4a;
+    --amber: #ffb547;
+    --violet: #9b8cff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; background: var(--bg); }
+  body {
+    position: relative;
+    font-family: "Inter", sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(700px 420px at 92% 12%, rgba(255, 107, 74, 0.16), transparent 70%),
+      radial-gradient(620px 380px at 4% 108%, rgba(155, 140, 255, 0.14), transparent 70%),
+      var(--bg);
+  }
+  .copy { position: absolute; left: 88px; top: 88px; width: 720px; }
+  .eyebrow {
+    font: 500 17px/1 "JetBrains Mono", monospace;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--amber);
+  }
+  .eyebrow .arrow { color: var(--faint); padding: 0 0.35em; }
+  h1 {
+    margin-top: 26px;
+    font-family: "Inter Display", "Inter", sans-serif;
+    font-weight: 900;
+    font-size: 150px;
+    line-height: 0.9;
+    letter-spacing: -0.045em;
+  }
+  h1 .dot { color: var(--coral); }
+  .tagline {
+    margin-top: 30px;
+    font-size: 27px;
+    line-height: 1.34;
+    font-weight: 450;
+    color: #d6d7de;
+    max-width: 610px;
+  }
+  .tagline em { font-style: normal; color: var(--ink); font-weight: 650; }
+
+  .pipeline {
+    position: absolute; left: 88px; bottom: 76px;
+    display: flex; align-items: center; gap: 14px;
+    font: 500 17px/1 "JetBrains Mono", monospace;
+  }
+  .chip {
+    padding: 13px 17px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: #e6e6ea;
+    white-space: nowrap;
+  }
+  .chip b { color: var(--amber); font-weight: 600; }
+  .chip.end { border-color: rgba(255, 107, 74, 0.55); background: rgba(255, 107, 74, 0.1); }
+  .pipeline .to { color: var(--coral); font-size: 20px; }
+
+  .art { position: absolute; right: 64px; top: 120px; }
+  .traits {
+    margin-top: 22px;
+    font: 500 16px/1 "JetBrains Mono", monospace;
+    color: var(--faint);
+    letter-spacing: 0.02em;
+  }
+  .traits span { color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="eyebrow">Spotify<span class="arrow">→</span>CSV<span class="arrow">→</span>MP3</div>
+    <h1>spotster<span class="dot">.</span></h1>
+    <p class="tagline">Export your whole Spotify library, then download it as MP3s, <em>gently, a day at a time.</em></p>
+    <div class="traits">rate-limit aware <span>·</span> resumable <span>·</span> daily mode</div>
+  </div>
+
+  <!-- Rows of a spreadsheet on the left turning into an audio waveform on the right. -->
+  <svg class="art" width="430" height="360" viewBox="0 0 430 360" aria-hidden="true">
+    <defs>
+      <linearGradient id="wave" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#ff6b4a"/>
+        <stop offset="1" stop-color="#ffb547"/>
+      </linearGradient>
+      <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#9b8cff" stop-opacity="0.75"/>
+        <stop offset="1" stop-color="#9b8cff" stop-opacity="0.05"/>
+      </linearGradient>
+    </defs>
+    <g id="rows"></g>
+    <g id="bars"></g>
+  </svg>
+
+  <div class="pipeline">
+    <div class="chip">Liked Songs + playlists</div>
+    <div class="to">→</div>
+    <div class="chip"><b>songs</b>.csv</div>
+    <div class="to">→</div>
+    <div class="chip end">Music/Artist/Title.mp3</div>
+  </div>
+<script>
+  // Deterministic "random" so every render is identical.
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const NS = "http://www.w3.org/2000/svg";
+  const rect = (parent, attrs) => {
+    const el = document.createElementNS(NS, "rect");
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    parent.appendChild(el);
+  };
+
+  // Spreadsheet rows: three "cells" per row, fading out to the right.
+  const rows = document.getElementById("rows");
+  for (let i = 0; i < 12; i++) {
+    const y = 14 + i * 28;
+    const w1 = 34 + rnd() * 26, w2 = 44 + rnd() * 34, w3 = 18 + rnd() * 18;
+    rect(rows, { x: 0, y, width: w1, height: 10, rx: 5, fill: "url(#fade)", opacity: 0.9 - i * 0.03 });
+    rect(rows, { x: w1 + 10, y, width: w2, height: 10, rx: 5, fill: "url(#fade)", opacity: 0.55 - i * 0.02 });
+    rect(rows, { x: w1 + w2 + 20, y, width: w3, height: 10, rx: 5, fill: "url(#fade)", opacity: 0.3 });
+  }
+
+  // Waveform: bars grow out of the rows, taller toward the right.
+  const bars = document.getElementById("bars");
+  const n = 15, x0 = 206, gap = 15, mid = 168;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const h = 26 + (Math.sin(i * 1.3) * 0.5 + 0.5) * 150 * (0.35 + t * 0.75) + rnd() * 40 * t;
+    rect(bars, {
+      x: x0 + i * gap, y: mid - h / 2, width: 8, height: h, rx: 4,
+      fill: "url(#wave)", opacity: (0.35 + t * 0.65).toFixed(2),
+    });
+  }
+</script>
+</body>
+</html>
