@@ -5,17 +5,22 @@ spotify_to_csv.py) with spotdl, organized into per-artist folders.
 Requires the `spotdl` CLI on PATH (`pip install spotdl`) and ffmpeg.
 
 Rate limits: spotdl talks to Spotify (metadata) and YouTube (audio), and both
-throttle heavy use. This script downloads in small batches with a pause
-between them, keeps spotdl's thread count low, makes yt-dlp pace its
-requests, and if a batch shows signs of being rate-limited it waits (1, 2,
-then 4 minutes by default) and re-runs it. A download archive in the output
-folder means re-runs, by this script or by you later, skip finished tracks.
+throttle heavy use. So this script:
+  * downloads at most --max-per-run tracks (default 300) and then stops --
+    run it once a day and a big library trickles in like normal listening;
+  * works in small batches with a random pause (20-90s by default) between
+    them, keeps spotdl's thread count low and makes yt-dlp pace its requests;
+  * if a batch shows signs of being rate-limited, waits (about 1, 2, then 4
+    minutes) and re-runs just the unfinished tracks.
+A download archive in the output folder means every run skips finished
+tracks. Tracks that failed before are retried only after new ones.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import os
+import random
 import re
 import shutil
 import sys
@@ -54,6 +59,13 @@ def already_downloaded(archive: str) -> set[str]:
         return {track_id(line.strip()) for line in f if line.strip()}
 
 
+def load_ids(path: str) -> set[str]:
+    if not os.path.exists(path):
+        return set()
+    with open(path, encoding="utf-8") as f:
+        return {line.strip() for line in f if line.strip()}
+
+
 def chunks(items: list[str], size: int):
     for i in range(0, len(items), size):
         yield items[i:i + size]
@@ -66,8 +78,13 @@ def main() -> None:
     parser.add_argument("-o", "--output-dir", default="Music", help="Base download directory")
     parser.add_argument("-f", "--format", default="mp3", help="Audio format (mp3, flac, m4a, ...)")
     parser.add_argument("--batch-size", type=int, default=20, help="Tracks per spotdl invocation")
-    parser.add_argument("--batch-pause", type=float, default=10,
-                        help="Seconds to pause between batches (rate-limit courtesy)")
+    parser.add_argument("--max-per-run", type=int, default=300,
+                        help="Stop after attempting this many tracks; run again tomorrow "
+                             "for the next lot (0 = no limit)")
+    parser.add_argument("--batch-pause", type=float, default=20,
+                        help="Shortest random pause between batches, in seconds")
+    parser.add_argument("--batch-pause-max", type=float, default=90,
+                        help="Longest random pause between batches, in seconds")
     parser.add_argument("--threads", type=int, default=2,
                         help="spotdl download threads (lower = gentler on rate limits)")
     parser.add_argument("--retries", type=int, default=3,
@@ -76,6 +93,8 @@ def main() -> None:
                         help="Seconds before the first re-run; doubles each time")
     args = parser.parse_args()
 
+    if args.batch_pause_max < args.batch_pause:
+        parser.error("--batch-pause-max must be at least --batch-pause")
     if not shutil.which("spotdl"):
         sys.exit("spotdl not found on PATH. Install it with: pip install spotdl")
 
@@ -86,7 +105,9 @@ def main() -> None:
     output_template = f"{args.output_dir}/{{artist}}/{{title}}.{{output-ext}}"
     os.makedirs(args.output_dir, exist_ok=True)
     archive = os.path.join(args.output_dir, ".spotdl_archive.txt")
+    failed_log = os.path.join(args.output_dir, ".spotdl_failed.txt")
     done = already_downloaded(archive)
+    failed_before = load_ids(failed_log)
     todo = [url for url in urls if track_id(url) not in done]
     if done:
         print(f"{len(urls) - len(todo)} of {len(urls)} track(s) already downloaded; skipping them.",
@@ -94,12 +115,22 @@ def main() -> None:
     if not todo:
         print("Nothing left to download.", file=sys.stderr)
         return
+    # New tracks first; ones that failed on an earlier run go to the back of the queue.
+    todo.sort(key=lambda url: track_id(url) in failed_before)
+    held_back = 0
+    if args.max_per_run > 0 and len(todo) > args.max_per_run:
+        held_back = len(todo) - args.max_per_run
+        todo = todo[:args.max_per_run]
+        print(f"This run: {len(todo)} track(s) (--max-per-run); {held_back} more after that.",
+              file=sys.stderr)
     batches = list(chunks(todo, args.batch_size))
-    failed_batches, missing, throttled_in_a_row = [], [], 0
+    failed_batches, missing, failed_now, throttled_in_a_row = [], [], [], 0
 
     for i, batch in enumerate(batches, start=1):
-        if i > 1 and args.batch_pause > 0:
-            time.sleep(args.batch_pause)
+        if i > 1 and args.batch_pause_max > 0:
+            pause = random.uniform(args.batch_pause, args.batch_pause_max)
+            print(f"Pausing {pause:.0f}s before the next batch...", file=sys.stderr)
+            time.sleep(pause)
         print(f"[{i}/{len(batches)}] downloading {len(batch)} track(s)...", file=sys.stderr)
         attempted = []
 
@@ -136,6 +167,7 @@ def main() -> None:
                                   throttled_by_outcome=mostly_failed)
         left = remaining()
         missing.extend(left)
+        failed_now.extend(left)
         if status != OK or left:
             failed_batches.append(i)
         throttled_in_a_row = throttled_in_a_row + 1 if status == THROTTLED else 0
@@ -147,12 +179,23 @@ def main() -> None:
                   file=sys.stderr)
             break
 
+    # Remember failures so the next run tries new tracks before retrying these.
+    finished = already_downloaded(archive)
+    failed_ids = (failed_before | {track_id(u) for u in failed_now}) - finished
+    with open(failed_log, "w", encoding="utf-8") as f:
+        f.writelines(f"{t}\n" for t in sorted(failed_ids))
+
     if missing or failed_batches:
         print(f"Done, but {len(missing)} track(s) did not download (batch(es) {failed_batches}); "
-              "see the errors above. Re-run the same command later to retry them; "
-              "finished tracks are skipped.", file=sys.stderr)
+              "see the errors above. They'll be retried after new tracks on the next run.",
+              file=sys.stderr)
+    else:
+        print(f"Downloaded {len(todo)} track(s) into {args.output_dir}/<artist>/", file=sys.stderr)
+    if held_back:
+        print(f"Per-run limit reached: {held_back} track(s) still to go. "
+              "Run the same command again tomorrow to continue.", file=sys.stderr)
+    if missing or failed_batches:
         sys.exit(1)
-    print(f"Downloaded {len(todo)} track(s) into {args.output_dir}/<artist>/", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -80,21 +80,26 @@ Every script here is built to cope with Spotify and YouTube throttling:
   than an hour (`MAX_WAIT_SECONDS`, or `--max-wait` for `export_library.py`)
   they stop with a message saying when to try again, and your previous CSV
   is left untouched. A rate limit is never mistaken for an unreadable playlist.
-- **Downloaders** (`download.py`, `download_youtube_playlist.py`) pause
-  between batches and videos and ask yt-dlp to pace its requests. When a run
-  shows throttling (HTTP 429, "Too Many Requests", YouTube's "not a bot" or
-  "try again later"), or when most of a spotdl batch fails to download, they
-  wait 1, 2, then 4 minutes (2, 4, 8 for YouTube, which is stopped at the
-  first sign of throttling) and retry only what hasn't finished. Download
-  archives in the output folder (`.spotdl_archive.txt`, `.youtube_archive.txt`)
-  make every re-run skip what already finished, so running the same command
-  again later is always safe. If the block outlasts every retry (two spotdl
-  batches in a row, or one YouTube playlist), they stop instead of hammering
-  on, and tell you to re-run later. Ordinary errors (a missing ffmpeg, a song
-  that isn't on YouTube) are reported straight away, not waited on.
+- **Downloaders** (`download.py`, `download_youtube_playlist.py`) go slowly
+  on purpose. `download.py` attempts at most 300 tracks per run
+  (`--max-per-run`), then stops and says how many are left: run it once a
+  day and a big library trickles in like normal listening. Between batches
+  it pauses a random 20-90 seconds (random 30-120 seconds between YouTube
+  playlists), and yt-dlp paces its own requests.
+- When a run shows throttling (HTTP 429, "Too Many Requests", YouTube's "not
+  a bot" or "try again later"), or when most of a spotdl batch fails, they
+  wait roughly 1, 2, then 4 minutes (randomized; 2, 4, 8 for YouTube, which is
+  stopped at the first sign of throttling) and retry only what hasn't
+  finished. If the block outlasts every retry, they stop and tell you to try
+  later. Ordinary errors (a missing ffmpeg, a song that isn't on YouTube) are
+  reported straight away, not waited on.
+- Download archives in the output folder (`.spotdl_archive.txt`,
+  `.youtube_archive.txt`) make every run skip what already finished. Tracks
+  that failed are listed in `.spotdl_failed.txt` and retried only after all
+  new tracks have been tried, so they don't eat each day's allowance.
 
-Tune with `--batch-pause`, `--threads`, `--retries`, `--retry-wait`
-(`download.py`) and `--sleep`, `--retries`, `--retry-wait`
+Tune with `--max-per-run`, `--batch-pause`/`--batch-pause-max`, `--threads`,
+`--retries`, `--retry-wait` (`download.py`) and `--sleep`, `--retries`, `--retry-wait`
 (`download_youtube_playlist.py`).
 
 ## Usage
